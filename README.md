@@ -89,7 +89,15 @@ O PSI não pode ser recalculado a partir do JSON salvo, porque as predições ca
 
 A especificação da AV2 diz que, para um modelo treinado, a referência deve ser o conjunto de treino, e que, para um modelo pronto, deve ser um conjunto curado de entradas ideais.
 
-O projeto usa fine-tuning do TrOCR no UFPR-AMR (`src/leiturista/paths.py`). Mesmo assim, a referência aqui são as fotos de campo de maio/2026, que o script descreve como "condições mais controladas". **Isso é um desvio da regra do treino.** Ele só se sustenta se as fotos de maio não fizerem parte do treino nem da validação, o que o repo não comprova. Até a equipe confirmar essa separação, a referência deve ser tratada como **curado de campo**, e não como conjunto de treino.
+O modelo de reconhecimento do Leiturista (CRNN, `lab-02/ARQUITETURA.md`, seção 11) foi treinado com os lotes de maio, e a validação usou o lote `220526_0408`:
+
+- **Treino:** `200526_0352` e `210526_0335` (547 recortes).
+- **Validação:** `220526_0408` (264 recortes). Limiares e temperatura foram escolhidos só nesse conjunto.
+- **Teste:** `030726_0121` (280 recortes). É o lote de julho.
+
+Por isso, a referência usada aqui (maio) **é o conjunto de treino e validação**, o que segue a regra da spec para modelo treinado. Ao mesmo tempo, o conjunto de **produção** usado nesta análise (`030726_0121`) é o **teste held-out** do modelo. Ou seja, o "monitoramento de produção" reutiliza dados de avaliação, e não dados novos de campo. Qualquer conclusão do tipo "o modelo está estável em produção" é uma comparação treino × teste, não uma observação de produção real.
+
+Nota de vazamento: a partição por lote no `lab-02` tem interseção zero entre treino, validação e teste. Mesmo assim, o lote de teste foi usado como "produção" nesta análise, e isso precisa ser declarado ao avaliar a spec.
 
 ---
 
