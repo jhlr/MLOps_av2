@@ -213,7 +213,7 @@ with tab_relatorio:
         * O aplicativo móvel do leiturista precisa de previsibilidade para não bloquear a rota na rua.
         * **Por que usamos o Percentil 95 (P95) e não a Média?**
           * Imagine uma entrega de compras: não adianta a média das entregas ser de 15 minutos se a sua entrega demorou 2 horas. A média esconde os atrasos graves.
-          * Em visão computacional, a maioria das fotos é processada rápido (~1.6s), mas fotos difíceis com reflexo exigem mais processamento e chegam a 7s ou 9s (a chamada cauda longa).
+          * Em visão computacional, a maioria das fotos é processada rápido, mas fotos difíceis com reflexo exigem mais processamento (cauda longa, visível nos percentis da aba de benchmark).
           * O **P95** estabelece a meta real: garante que **95 de cada 100 fotos** serão atendidas rigorosamente dentro do prazo limite estipulado em contrato.
         """)
 
@@ -227,17 +227,12 @@ with tab_relatorio:
 
     st.divider()
 
-    st.subheader("🔍 4. Por Que o Drift Deu Alto na Entrada ($KS \\approx 0.12$)?")
+    st.subheader("🔍 4. Leitura dos Testes de Drift (Entrada e Saída)")
     st.markdown("""
-    * **A mudança no ambiente físico de campo:**
-      * As fotos do lote de **Maio/2026** foram tiradas no início do período chuvoso e de inverno em Pernambuco, com dias nublados e iluminação suave e difusa.
-      * As fotos do lote de **Julho/2026** foram tiradas em dias ensolarados. O sol direto incidiu sobre o acrílico e o policarbonato dos medidores, provocando fortes reflexos brancos e aumentando o brilho médio.
-      * O teste de Kolmogorov-Smirnov captou essa variação física com exatidão: $KS = 0.120$ (acima do limiar de 0.100), confirmando a mudança na distribuição de luz da entrada.
-    * **A resiliência comprovada do modelo:**
-      * Embora a luz e o contraste tenham mudado no campo, as respostas do sistema permaneceram perfeitamente estáveis:
-        * **Confiança do OCR:** $KS = 0.030$ (variação praticamente nula).
-        * **Decisão Operacional:** $PSI = 0.0020$ (muito abaixo do limite de alerta de 0.100).
-      * **Conclusão Prática:** Os filtros adaptativos de pré-processamento do pipeline atuaram como um filtro óptico automático, removendo o reflexo antes da leitura dos dígitos. O modelo resistiu à mudança climática sem precisar de retreinamento.
+    * **Entrada:** $KS = 0.120$ no brilho ($p = 0.47$) e $0.110$ no contraste ($p = 0.58$). Passam do limiar heurístico de 0.10, mas **não são estatisticamente significativos** com n = 100 por grupo (valor crítico a α = 0.05 ≈ 0.19).
+    * **Causa:** não verificada. O repositório não tem metadados de horário, clima ou câmera; a hipótese de sol forte em Julho não foi testada.
+    * **Saída:** o KS da confiança salvo é 0.030, mas recalculado a partir das amostras salvas dá 0.14 ($p = 0.28$). PSI da decisão = 0.0020. Nenhum dos dois prova que o modelo acerta: sem rótulos, só medimos estabilidade.
+    * **Próximo passo:** rotular uma amostra de produção e medir acurácia antes de concluir qualquer coisa sobre o modelo.
     """)
 
 # ===========================================================================
@@ -266,12 +261,13 @@ with tab_sla:
         c10.metric("Erros HTTP", f"{dados_bench.get('erros', 0)}")
 
         # Status SLA
-        if p95 < 1500:
-            st.success(f"🟢 **SLA P95 em {p95:.0f}ms**: Excelente desempenho para modelos combinados de visão.")
-        elif p95 < 4000:
-            st.warning(f"🟡 **SLA P95 em {p95:.0f}ms**: Tempo típico de inferência em CPU/DirectML local. Para SLA < 1.0s, recomenda-se quantização ONNX int8.")
+        # Mesmos limiares de scripts/benchmark_endpoint.py (fonte única)
+        if p95 < 400:
+            st.success(f"🟢 **SLA P95 em {p95:.0f}ms**: atende o alvo de 400 ms.")
+        elif p95 < 1000:
+            st.warning(f"🟡 **SLA P95 em {p95:.0f}ms**: acima de 400 ms; aceitável só se o SLA for de 1 s.")
         else:
-            st.error(f"🔴 **SLA P95 em {p95:.0f}ms**: Cauda longa elevada devido a imagens de alta resolução que exigem maior tempo de segmentação OCR.")
+            st.error(f"🔴 **SLA P95 em {p95:.0f}ms**: acima de 1 s; otimização necessária (quantização, batching ou GPU).")
 
         st.divider()
 
@@ -338,7 +334,7 @@ with tab_sla:
                 points=False,
             ))
             fig_vio.update_layout(
-                title="<b>Gráfico de Violino (Densidade KDE)</b><br><sup>Evidencia a cauda longa e a concentração em torno de 1.2s - 2.0s</sup>",
+                title="<b>Gráfico de Violino (Densidade KDE)</b><br><sup>Evidencia a cauda longa: compare mediana e P95 no card acima</sup>",
                 yaxis_title="Tempo de Resposta (ms)",
                 height=450,
                 showlegend=False,
@@ -389,40 +385,40 @@ with tab_drift:
         d1, d2, d3, d4 = st.columns(4)
         with d1:
             st.markdown(f"""
-            <div class="card-drift-alert">
+            <div class="{'card-drift-alert' if ks_b['ks'] >= 0.10 else 'card-drift-ok'}">
                 <b>1. Brilho Médio (Entrada)</b><br>
                 <div class="metric-val">KS: {ks_b['ks']:.3f}</div>
-                <span class="badge-alert">⚠ Mudança na Luz</span>
+                <span class="{'badge-alert' if ks_b['ks'] >= 0.10 else 'badge-ok'}">{'⚠ KS ≥ 0.10' if ks_b['ks'] >= 0.10 else '✔ KS < 0.10'}</span>
                 <div class="metric-desc">p-valor: {ks_b['p_value']:.4f} | Contínua (0 a 255)</div>
             </div>
             """, unsafe_allow_html=True)
             
         with d2:
             st.markdown(f"""
-            <div class="card-drift-alert">
+            <div class="{'card-drift-alert' if ks_d['ks'] >= 0.10 else 'card-drift-ok'}">
                 <b>2. Textura / Contraste (Entrada)</b><br>
                 <div class="metric-val">KS: {ks_d['ks']:.3f}</div>
-                <span class="badge-alert">⚠ Mudança nas Sombras</span>
+                <span class="{'badge-alert' if ks_d['ks'] >= 0.10 else 'badge-ok'}">{'⚠ KS ≥ 0.10' if ks_d['ks'] >= 0.10 else '✔ KS < 0.10'}</span>
                 <div class="metric-desc">p-valor: {ks_d['p_value']:.4f} | Contínua (Desvio Padrão)</div>
             </div>
             """, unsafe_allow_html=True)
 
         with d3:
             st.markdown(f"""
-            <div class="card-drift-ok">
+            <div class="{'card-drift-alert' if ks_c['ks'] >= 0.10 else 'card-drift-ok'}">
                 <b>3. Confiança do OCR (Saída)</b><br>
                 <div class="metric-val">KS: {ks_c['ks']:.3f}</div>
-                <span class="badge-ok">✔ Robô 100% Firme</span>
+                <span class="{'badge-alert' if ks_c['ks'] >= 0.10 else 'badge-ok'}">{'⚠ KS ≥ 0.10' if ks_c['ks'] >= 0.10 else '✔ KS < 0.10'}</span>
                 <div class="metric-desc">p-valor: {ks_c['p_value']:.4f} | Contínua (0.0 a 1.0)</div>
             </div>
             """, unsafe_allow_html=True)
 
         with d4:
             st.markdown(f"""
-            <div class="card-drift-ok">
+            <div class="{'card-drift-alert' if psi_f['psi'] >= 0.10 else 'card-drift-ok'}">
                 <b>4. Função Predita (Saída)</b><br>
                 <div class="metric-val">PSI: {psi_f['psi']:.4f}</div>
-                <span class="badge-ok">✔ Decisões Iguais</span>
+                <span class="{'badge-alert' if psi_f['psi'] >= 0.10 else 'badge-ok'}">{'⚠ PSI ≥ 0.10' if psi_f['psi'] >= 0.10 else '✔ PSI < 0.10'}</span>
                 <div class="metric-desc">Crítico: ≥ 0.100 | Categórica (3 classes)</div>
             </div>
             """, unsafe_allow_html=True)
@@ -449,7 +445,7 @@ with tab_drift:
             * **Fórmula Matemática:** Média aritmética dos valores de luminância dos pixels (em escala de 0 a 255):
               $$\\mu_{\\text{pixel}} = \\frac{1}{W \\times H} \\sum_{x=1}^{W} \\sum_{y=1}^{H} I(x, y)$$
             * **Por que monitoramos no campo:** Se a foto for tirada em local muito escuro ($< 60$) ou sob sol excessivo com reflexo branco ($> 160$), o detector de visão computacional (PP-OCR DBNet) não consegue encontrar onde fica a moldura do visor do medidor.
-            * **Resultado do Teste KS:** A distância foi de **0.120** (acima do limiar de alerta de 0.100). Isso comprova que as fotos de **Julho** foram tiradas sob luz solar direta muito mais intensa do que as fotos de **Maio**, que foram registradas em dias chuvosos e nublados.
+            * **Resultado do Teste KS:** 0.120 (acima do limiar heurístico de 0.100, mas $p = 0.47$, não significativo). Com este n, não há prova de diferença de brilho entre Maio e Julho; a explicação por sol forte não foi verificada.
             """)
 
         with tab_v2:
@@ -459,7 +455,7 @@ with tab_drift:
             * **Fórmula Matemática:** Desvio padrão das intensidades luminosas:
               $$\\sigma_{\\text{pixel}} = \\sqrt{\\frac{1}{N} \\sum_{i=1}^{N} (I_i - \\mu_{\\text{pixel}})^2}$$
             * **Por que monitoramos no campo:** Sem contraste suficiente, os dígitos escuros se fundem com o fundo cinza do visor de cristal líquido (LCD), impedindo o sistema de distinguir onde começa e termina cada caractere.
-            * **Resultado do Teste KS:** $KS = 0.110$. Confirma que a iluminação de Julho produziu sombras mais duras e reflexos mais contrastados na carcaça plástica dos medidores.
+            * **Resultado do Teste KS:** $KS = 0.110$ ($p = 0.58$, não significativo). Não há evidência de mudança de contraste; a hipótese de sombras mais duras não foi testada.
             """)
 
         with tab_v3:
@@ -468,14 +464,14 @@ with tab_drift:
             * **O que é de forma simples:** É a nota de certeza que a rede neural atribui a si mesma para a leitura realizada (de 0% a 100%).
             * **Definição Estatística:** Variável contínua no intervalo $[0.0, 1.0]$, gerada a partir das probabilidades de ativação (*softmax*) da rede TrOCR (Vision Transformer).
             * **Por que monitoramos no campo:** Uma queda sistemática na confiança média (por exemplo, de 90% para 45%) é o **primeiro sinal de alerta de que o modelo começou a adivinhar números**, antes mesmo de emitir faturas incorretas.
-            * **Resultado do Teste KS:** $KS = 0.030$ (com $p = 1.000$). A curva de confiança entre Maio e Julho é praticamente idêntica. Mesmo com o sol forte de Julho, o modelo manteve rigorosamente o mesmo nível de certeza nas leituras.
+            * **Resultado do Teste KS:** o valor salvo é $KS = 0.030$ ($p = 1.000$), mas recalculado a partir das amostras salvas o KS é $0.14$ ($p = 0.28$). Nenhum dos dois mostra mudança significativa, mas isso não confirma estabilidade. Muitas leituras têm confiança 0 (sem leitura), e isso pesa no teste.
             """)
 
         with tab_v4:
             st.markdown("""
             #### 🏷️ Decisão Funcional do Sistema (Triagem de Faturamento)
             * **O que é de forma simples:** É a classificação final de negócio atribuída a cada imagem recebida:
-              1. **Leitura Normal:** Dígitos nítidos e confiança alta ($\ge 0.55$). Aprovada para faturamento automático instantâneo.
+              1. **Leitura Normal:** Dígitos nítidos e confiança alta (≥ 0.5, o `CONFIDENCE_OK` de src/leiturista/service.py). Aprovada para faturamento automático instantâneo.
               2. **Leitura Incerta:** Reflexo parcial ou confiança moderada. Encaminhada para conferência visual por um operador humano.
               3. **Sem Leitura Detectada:** Visor obstruído, display queimado ou medidor danificado. Aciona verificação presencial.
             * **Métrica — Population Stability Index (PSI):**
@@ -518,7 +514,7 @@ with tab_drift:
                     marker_color="#d62728", nbinsx=25
                 ))
                 fig_h1.update_layout(
-                    title=f"<b>1. Brilho Médio de Pixel</b> (KS = {ks_b['ks']:.3f} | Alerta)<br><sup>Deslocamento para a direita em Produção: ambiente mais ensolarado</sup>",
+                    title=f"<b>1. Brilho Médio de Pixel</b> (KS = {ks_b['ks']:.3f} | Alerta)<br><sup>Diferença não significativa (ver KS e p-valor no card)</sup>",
                     xaxis_title="Intensidade Média de Cinza (0 a 255)",
                     yaxis_title="Frequência de Fotos",
                     barmode="overlay",
@@ -539,7 +535,7 @@ with tab_drift:
                     marker_color="#d62728", nbinsx=25
                 ))
                 fig_h2.update_layout(
-                    title=f"<b>2. Textura / Contraste (Desvio Padrão)</b> (KS = {ks_d['ks']:.3f})<br><sup>Maior espalhamento em Produção devido a sombras mais duras</sup>",
+                    title=f"<b>2. Textura / Contraste (Desvio Padrão)</b> (KS = {ks_d['ks']:.3f})<br><sup>Diferença não significativa (ver KS e p-valor no card)</sup>",
                     xaxis_title="Desvio Padrão dos Tons de Cinza",
                     yaxis_title="Frequência de Fotos",
                     barmode="overlay",
@@ -564,7 +560,7 @@ with tab_drift:
                     marker_color="#d62728", nbinsx=20
                 ))
                 fig_h3.update_layout(
-                    title=f"<b>3. Confiança do OCR</b> (KS = {ks_c['ks']:.3f} | Estável)<br><sup>Distribuições quase idênticas: o modelo não perdeu certeza nas leituras</sup>",
+                    title=f"<b>3. Confiança do OCR</b> (KS = {ks_c['ks']:.3f}, p = {ks_c['p_value']:.2f})<br><sup>Muitas leituras com confiança 0 (sem leitura); ver nota no painel de Confiança</sup>",
                     xaxis_title="Score de Confiança (0.0 a 1.0)",
                     yaxis_title="Frequência de Fotos",
                     barmode="overlay",

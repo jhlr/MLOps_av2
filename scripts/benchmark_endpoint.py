@@ -1,16 +1,21 @@
 """benchmark_endpoint.py — Latência do endpoint /predict do BentoML.
 
-Envia N requisições HTTP ao servidor Leiturista e produz relatório de
-estatísticas não-paramétricas (p50, p90, p95, p99) + boxplot + violin.
+Envia N requisições sequenciais ao servidor Leiturista e gera estatísticas
+não paramétricas (mín, P25, P50, P75, P90, P95, P99, máx) + boxplot e violin.
 
 Uso:
-    # Iniciar o servidor antes:
-    #   bentoml serve leiturista.service:LeituristaService --port 3000
+    # Iniciar o servidor antes (a partir da raiz do repo):
+    #   PYTHONPATH=src bentoml serve leiturista.service:LeituristaService --port 3000
     python scripts/benchmark_endpoint.py --n 150 --port 3000
 
+Observações de método:
+  - Medição sequencial, um cliente: mede latência, não throughput.
+  - P99 com n < 100 é estimativa instável; o script registra um aviso no JSON.
+  - Erros do warm-up são contados e reportados (não descartados em silêncio).
+
 Saída:
-    reports/benchmark_latencia.json  — JSON com todos os percentis
-    reports/benchmark_latencia.png   — Boxplot + Violin Plot
+    reports/benchmark_latencia.json  — estatísticas, erros e latências brutas
+    reports/benchmark_latencia.png   — Boxplot + Violin (Matplotlib/Seaborn)
     reports/benchmark_latencia.html  — Versão interativa (Plotly)
 """
 
@@ -18,11 +23,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import random
 import time
 from pathlib import Path
-
-import io
 
 import httpx
 import matplotlib.pyplot as plt
@@ -30,46 +32,25 @@ import numpy as np
 import plotly.graph_objects as go
 import scipy.stats as stats
 import seaborn as sns
-from PIL import Image as PILImage
 from plotly.subplots import make_subplots
 
-# ---------------------------------------------------------------------------
-# Defaults
-# ---------------------------------------------------------------------------
+from _common import FOTOS, REPORTS_DIR, coletar_imagens, payload_envio
+
 FOTOS_DIRS = [
-    Path("data/FotosNeoenergia/PSP_EXTRATLEITIMPL_210526_0335"),
-    Path("data/FotosNeoenergia/PSP_EXTRATLEITIMPL_220526_0408"),
+    FOTOS / "PSP_EXTRATLEITIMPL_210526_0335",
+    FOTOS / "PSP_EXTRATLEITIMPL_220526_0408",
 ]
-EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
-REPORTS_DIR = Path("reports")
-
-
-def _coletar_imagens(dirs: list[Path], n: int) -> list[Path]:
-    """Coleta até n imagens, embaralhando e distribuindo pelos diretórios."""
-    todas: list[Path] = []
-    for d in dirs:
-        if d.exists():
-            todas.extend(p for p in d.rglob("*") if p.suffix.lower() in EXTS)
-    if not todas:
-        raise FileNotFoundError(f"Nenhuma imagem encontrada em {dirs}")
-    random.seed(42)
-    random.shuffle(todas)
-    return todas[:n]
+N_MINIMO_P99 = 100
 
 
 def _enviar_requisicao(client: httpx.Client, url: str, imagem: Path) -> float:
-    """Envia a imagem ao endpoint (multipart/form-data com PIL) e retorna latência em ms."""
-    with PILImage.open(imagem) as img:
-        buf = io.BytesIO()
-        fmt = "JPEG" if imagem.suffix.lower() in {".jpg", ".jpeg"} else "PNG"
-        img.save(buf, format=fmt)
-        buf.seek(0)
-    mime = "image/jpeg" if fmt == "JPEG" else "image/png"
+    """Envia a imagem e retorna a latência em ms (codificação fora do cronômetro)."""
+    payload, mime = payload_envio(imagem)
     inicio = time.perf_counter()
-    resp = client.post(url, files={"image": ("image.jpg", buf, mime)}, timeout=120.0)
+    resp = client.post(url, files={"image": ("image.jpg", payload, mime)}, timeout=120.0)
     fim = time.perf_counter()
     resp.raise_for_status()
-    return (fim - inicio) * 1_000  # ms
+    return (fim - inicio) * 1_000
 
 
 def _estatisticas(latencias: list[float]) -> dict:
@@ -78,7 +59,7 @@ def _estatisticas(latencias: list[float]) -> dict:
         "n": len(a),
         "min_ms": float(np.min(a)),
         "p25_ms": float(np.percentile(a, 25)),
-        "p50_ms": float(np.percentile(a, 50)),   # mediana
+        "p50_ms": float(np.percentile(a, 50)),
         "mean_ms": float(np.mean(a)),
         "p75_ms": float(np.percentile(a, 75)),
         "p90_ms": float(np.percentile(a, 90)),
@@ -91,28 +72,27 @@ def _estatisticas(latencias: list[float]) -> dict:
 
 
 def _plot_matplotlib(latencias: list[float], dest: Path, stats_dict: dict) -> None:
-    """Gera boxplot + violin em Matplotlib/Seaborn (PNG estático)."""
     sns.set_theme(style="whitegrid", palette="muted")
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
     fig.suptitle("Latência do Endpoint /predict — Leiturista", fontsize=14, fontweight="bold")
 
-    # Boxplot
-    ax_box = axes[0]
-    bp = ax_box.boxplot(latencias, patch_artist=True, notch=True,
-                        boxprops=dict(facecolor="#6fa8dc", alpha=0.8),
-                        medianprops=dict(color="#cc0000", linewidth=2))
-    ax_box.set_title("Boxplot")
-    ax_box.set_ylabel("Latência (ms)")
-    ax_box.set_xticks([1], ["predict"])
-    for pct, label, color in [
+    marcas = [
         (stats_dict["p90_ms"], "p90", "#e69138"),
         (stats_dict["p95_ms"], "p95", "#cc0000"),
         (stats_dict["p99_ms"], "p99", "#990000"),
-    ]:
-        ax_box.axhline(pct, linestyle="--", color=color, linewidth=1.4, label=f"{label}={pct:.0f}ms")
+    ]
+
+    ax_box = axes[0]
+    ax_box.boxplot(latencias, patch_artist=True, notch=True,
+                   boxprops=dict(facecolor="#6fa8dc", alpha=0.8),
+                   medianprops=dict(color="#cc0000", linewidth=2))
+    ax_box.set_title("Boxplot")
+    ax_box.set_ylabel("Latência (ms)")
+    ax_box.set_xticks([1], ["predict"])
+    for valor, rotulo, cor in marcas:
+        ax_box.axhline(valor, linestyle="--", color=cor, linewidth=1.4, label=f"{rotulo}={valor:.0f}ms")
     ax_box.legend(fontsize=9)
 
-    # Violin
     ax_vio = axes[1]
     parts = ax_vio.violinplot(latencias, positions=[1], showmedians=True,
                               showextrema=True, widths=0.5)
@@ -122,38 +102,28 @@ def _plot_matplotlib(latencias: list[float], dest: Path, stats_dict: dict) -> No
     ax_vio.set_title("Violin Plot")
     ax_vio.set_ylabel("Latência (ms)")
     ax_vio.set_xticks([1], ["predict"])
-    for pct, label, color in [
-        (stats_dict["p90_ms"], "p90", "#e69138"),
-        (stats_dict["p95_ms"], "p95", "#cc0000"),
-        (stats_dict["p99_ms"], "p99", "#990000"),
-    ]:
-        ax_vio.axhline(pct, linestyle="--", color=color, linewidth=1.4, label=f"{label}={pct:.0f}ms")
+    for valor, rotulo, cor in marcas:
+        ax_vio.axhline(valor, linestyle="--", color=cor, linewidth=1.4, label=f"{rotulo}={valor:.0f}ms")
     ax_vio.legend(fontsize=9)
 
     plt.tight_layout()
     dest.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(dest, dpi=150)
+    plt.close(fig)
     print(f"[OK] PNG salvo: {dest}")
 
 
 def _plot_plotly(latencias: list[float], dest: Path, stats_dict: dict) -> None:
-    """Gera boxplot + violin interativo em Plotly (HTML)."""
-    fig = make_subplots(rows=1, cols=2,
-                        subplot_titles=("Boxplot", "Violin Plot"))
-
+    fig = make_subplots(rows=1, cols=2, subplot_titles=("Boxplot", "Violin Plot"))
     fig.add_trace(
-        go.Box(y=latencias, name="Latência", marker_color="#6fa8dc",
-               boxmean="sd", notched=True),
-        row=1, col=1
+        go.Box(y=latencias, name="Latência", marker_color="#6fa8dc", boxmean="sd", notched=True),
+        row=1, col=1,
     )
     fig.add_trace(
-        go.Violin(y=latencias, name="Latência", box_visible=True,
-                  meanline_visible=True, fillcolor="#6fa8dc", opacity=0.8,
-                  line_color="#336699"),
-        row=1, col=2
+        go.Violin(y=latencias, name="Latência", box_visible=True, meanline_visible=True,
+                  fillcolor="#6fa8dc", opacity=0.8, line_color="#336699"),
+        row=1, col=2,
     )
-
-    # Linhas de percentil em ambos os subplots
     for pct_key, label, color, dash in [
         ("p90_ms", "p90", "#e69138", "dash"),
         ("p95_ms", "p95", "#cc0000", "dashdot"),
@@ -163,15 +133,11 @@ def _plot_plotly(latencias: list[float], dest: Path, stats_dict: dict) -> None:
         for col in [1, 2]:
             fig.add_hline(y=v, line_dash=dash, line_color=color,
                           annotation_text=f"{label}={v:.0f}ms",
-                          annotation_position="bottom right",
-                          row=1, col=col)
-
+                          annotation_position="bottom right", row=1, col=col)
     fig.update_layout(
         title_text="Latência do Endpoint /predict — Leiturista",
-        yaxis_title="Latência (ms)",
-        yaxis2_title="Latência (ms)",
-        showlegend=False,
-        height=500,
+        yaxis_title="Latência (ms)", yaxis2_title="Latência (ms)",
+        showlegend=False, height=500,
     )
     dest.parent.mkdir(parents=True, exist_ok=True)
     fig.write_html(str(dest))
@@ -180,40 +146,40 @@ def _plot_plotly(latencias: list[float], dest: Path, stats_dict: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark de latência do endpoint /predict")
-    parser.add_argument("--n", type=int, default=150, help="Número de requisições (default: 150)")
-    parser.add_argument("--port", type=int, default=3000, help="Porta do servidor BentoML (default: 3000)")
-    parser.add_argument("--host", type=str, default="127.0.0.1", help="Host do servidor")
-    parser.add_argument("--warm", type=int, default=5, help="Warm-up: requisições descartadas (default: 5)")
+    parser.add_argument("--n", type=int, default=150, help="Número de requisições medidas (default: 150)")
+    parser.add_argument("--port", type=int, default=3000)
+    parser.add_argument("--host", type=str, default="127.0.0.1")
+    parser.add_argument("--warm", type=int, default=5, help="Requisições de warm-up descartadas (default: 5)")
     args = parser.parse_args()
 
     url = f"http://{args.host}:{args.port}/predict"
     print(f"[→] Alvo: {url}")
     print(f"[→] Total de requisições: {args.n} (+ {args.warm} warm-up)")
 
-    imagens = _coletar_imagens(FOTOS_DIRS, args.n + args.warm)
+    imagens = coletar_imagens(FOTOS_DIRS, args.n + args.warm, seed=42)
     print(f"[→] Imagens coletadas: {len(imagens)}")
 
     latencias_ms: list[float] = []
     erros = 0
+    erros_warmup = 0
 
     with httpx.Client() as client:
-        # Warm-up: descarta as primeiras medições (cold-start de modelo)
-        print(f"[→] Executando warm-up ({args.warm} req)...")
+        print(f"[→] Warm-up ({args.warm} req)...")
         for img in imagens[: args.warm]:
             try:
                 _enviar_requisicao(client, url, img)
-            except Exception:
-                pass
+            except httpx.HTTPError as exc:
+                erros_warmup += 1
+                print(f"    [warm-up] ERRO: {exc}")
 
-        # Medições reais
         print(f"[→] Medindo {args.n} requisições...")
-        for i, img in enumerate(imagens[args.warm : args.warm + args.n], start=1):
+        for i, img in enumerate(imagens[args.warm: args.warm + args.n], start=1):
             try:
                 ms = _enviar_requisicao(client, url, img)
                 latencias_ms.append(ms)
                 if i % 10 == 0 or i == args.n:
                     print(f"    [{i:>3}/{args.n}] última: {ms:>7.1f}ms")
-            except Exception as exc:
+            except httpx.HTTPError as exc:
                 erros += 1
                 print(f"    [{i:>3}/{args.n}] ERRO: {exc}")
 
@@ -222,20 +188,22 @@ def main() -> None:
 
     s = _estatisticas(latencias_ms)
     s["erros"] = erros
-    s["latencias_brutas"] = [round(v, 2) for v in latencias_ms]  # para gráficos
+    s["erros_warmup"] = erros_warmup
+    s["n_solicitado"] = args.n
+    if len(latencias_ms) < N_MINIMO_P99:
+        s["aviso"] = f"n={len(latencias_ms)} < {N_MINIMO_P99}: P99 é estimativa instável."
+    s["latencias_brutas"] = [round(v, 2) for v in latencias_ms]
 
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-
-    # Salva JSON
     json_dest = REPORTS_DIR / "benchmark_latencia.json"
     json_dest.write_text(json.dumps(s, indent=2, ensure_ascii=False))
 
-    # Exibe tabela
     print("\n" + "=" * 55)
     print("  RELATÓRIO DE LATÊNCIA — Endpoint /predict")
     print("=" * 55)
     print(f"  Requisições válidas : {s['n']}")
-    print(f"  Erros               : {s['erros']}")
+    print(f"  Erros (medição)     : {s['erros']}")
+    print(f"  Erros (warm-up)     : {s['erros_warmup']}")
     print(f"  Mínimo              : {s['min_ms']:>8.1f} ms")
     print(f"  P25                 : {s['p25_ms']:>8.1f} ms")
     print(f"  Mediana (P50)       : {s['p50_ms']:>8.1f} ms")
@@ -248,8 +216,9 @@ def main() -> None:
     print(f"  Desvio Padrão       : {s['std_ms']:>8.1f} ms")
     print(f"  IQR                 : {s['iqr_ms']:>8.1f} ms")
     print("=" * 55)
+    if "aviso" in s:
+        print(f"  [!] {s['aviso']}")
 
-    # Interpretação
     p95 = s["p95_ms"]
     if p95 < 400:
         nivel = "✅ EXCELENTE — atende SLA típico de 400ms"
