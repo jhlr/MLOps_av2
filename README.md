@@ -2,7 +2,7 @@
 
 Entregáveis da AV2 (Parte 2) de MLOps para o serviço de leitura de medidores de energia (**Leiturista**), servido via **BentoML** no endpoint `POST /predict`.
 
-> **Estado dos resultados.** Os números abaixo vêm da execução mais recente dos scripts (benchmark com n = 150, drift com n = 100) contra o pacote `leiturista` local, em uma única máquina. Essa execução é mais lenta que a anterior e não está validada contra outros ambientes. A latência alta precisa ser investigada antes de ser usada como SLA. Os valores de drift na saída (confiança) mudaram entre execuções; veja a seção 3.2.
+> **Estado dos resultados.** Os números abaixo vêm da execução mais recente dos scripts (benchmark com n = 100, drift com n = 100) contra o pacote `leiturista` local, em uma única máquina. Essa execução é mais lenta que a anterior e não está validada contra outros ambientes. A latência alta precisa ser investigada antes de ser usada como SLA. Os valores de drift na saída (confiança) mudaram entre execuções; veja a seção 3.2.
 
 ---
 
@@ -122,7 +122,7 @@ PYTHONPATH=src bentoml serve leiturista.service:LeituristaService --port 3000
 ### Benchmark de latência
 
 ```bash
-python scripts/benchmark_endpoint.py --n 150 --port 3000 --warm 5
+python scripts/benchmark_endpoint.py --n 100 --port 3000 --warm 5
 ```
 
 Gera `reports/benchmark_latencia.{json,png,html}`. `--n` deve ser ≥ 100 (exigência da AV2) e o script aborta se restarem menos de 100 requisições válidas.
