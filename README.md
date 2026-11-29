@@ -99,7 +99,7 @@ pip install -r requirements.txt
 PYTHONPATH=src bentoml serve leiturista.service:LeituristaService --port 3000
 ```
 
-> **Bloqueio:** `src/leiturista/service.py` importa `.inference` (`MeterOCR`), que não está no repositório. Sem esse módulo o serviço não sobe. Os scripts de benchmark e drift dependem do servidor.
+> Instale o pacote com os extras de inferência antes: `pip install -e ".[inference]"`. Os pesos do TrOCR precisam estar em `models/` (gitignored); sem eles o serviço sai com mensagem clara. Os scripts de benchmark e drift dependem do servidor.
 
 ### Benchmark de latência
 
@@ -129,8 +129,7 @@ Lê `reports/` e não precisa do servidor. A aba "Disparo de Carga ao Vivo" exig
 
 ## 5. Pendências
 
-1. Adicionar `src/leiturista/inference.py` (ou o pacote de inferência) ao repositório, ou o serviço não é reproduzível.
-2. Reexecutar `drift_monitoring.py` e `benchmark_endpoint.py` e commitar os novos `reports/`. Os atuais refletem versões antigas dos scripts.
+1. Reexecutar `drift_monitoring.py` e `benchmark_endpoint.py` e commitar os novos `reports/`. Os atuais refletem versões antigas dos scripts.
 3. Rotular uma amostra de produção para medir acurácia real, não só estabilidade.
 4. Documentar a separação de treino, validação e referência, e confirmar que a referência não foi usada para treinar os modelos.
 5. Fixar versões em `requirements.txt` (hoje são só limites inferiores).
