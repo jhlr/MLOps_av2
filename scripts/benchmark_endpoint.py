@@ -40,6 +40,7 @@ FOTOS_DIRS = [
     FOTOS / "PSP_EXTRATLEITIMPL_210526_0335",
     FOTOS / "PSP_EXTRATLEITIMPL_220526_0408",
 ]
+N_MINIMO_AMOSTRAS = 100  # exigência da AV2: ≥ 100 pedidos válidos
 N_MINIMO_P99 = 100
 
 
@@ -151,6 +152,8 @@ def main() -> None:
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--warm", type=int, default=5, help="Requisições de warm-up descartadas (default: 5)")
     args = parser.parse_args()
+    if args.n < N_MINIMO_AMOSTRAS:
+        parser.error(f"--n deve ser ≥ {N_MINIMO_AMOSTRAS} (exigência da AV2).")
 
     url = f"http://{args.host}:{args.port}/predict"
     print(f"[→] Alvo: {url}")
@@ -183,8 +186,11 @@ def main() -> None:
                 erros += 1
                 print(f"    [{i:>3}/{args.n}] ERRO: {exc}")
 
-    if not latencias_ms:
-        raise RuntimeError("Nenhuma latência registrada. O servidor está rodando?")
+    if len(latencias_ms) < N_MINIMO_AMOSTRAS:
+        raise RuntimeError(
+            f"Apenas {len(latencias_ms)} requisições válidas; a AV2 exige ≥ {N_MINIMO_AMOSTRAS}. "
+            "Verifique o servidor e rode de novo."
+        )
 
     s = _estatisticas(latencias_ms)
     s["erros"] = erros

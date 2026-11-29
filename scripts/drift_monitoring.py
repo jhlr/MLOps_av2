@@ -59,6 +59,7 @@ DIRS_PRODUCAO = [FOTOS / "PSP_EXTRATLEITIMPL_030726_0121"]
 CATEGORIAS = ["leitura_normal", "leitura_incerta", "sem_leitura_detectada"]
 ALPHA = 0.05
 MAX_TAXA_ERRO = 0.05
+N_MINIMO_AMOSTRAS = 100  # exigência da AV2: ≥ 100 entradas válidas por conjunto
 COR_REF = "#6fa8dc"
 COR_PROD = "#e06666"
 
@@ -102,6 +103,11 @@ def _coletar_metricas(client: httpx.Client, url: str, imagens: list[Path], rotul
 
 
 def _verificar_taxa_erro(metricas: dict, rotulo: str) -> None:
+    validos = metricas["n"] - metricas["erros"]
+    if validos < N_MINIMO_AMOSTRAS:
+        raise RuntimeError(
+            f"{rotulo}: apenas {validos} entradas válidas; a AV2 exige ≥ {N_MINIMO_AMOSTRAS}."
+        )
     taxa = metricas["erros"] / metricas["n"]
     if taxa > MAX_TAXA_ERRO:
         raise RuntimeError(
@@ -274,6 +280,8 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=3000)
     parser.add_argument("--host", type=str, default="127.0.0.1")
     args = parser.parse_args()
+    if args.n < N_MINIMO_AMOSTRAS:
+        parser.error(f"--n deve ser ≥ {N_MINIMO_AMOSTRAS} (exigência da AV2).")
 
     url = f"http://{args.host}:{args.port}/predict"
     print(f"[→] Endpoint: {url}")

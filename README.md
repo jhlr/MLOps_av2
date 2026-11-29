@@ -115,7 +115,7 @@ PYTHONPATH=src bentoml serve leiturista.service:LeituristaService --port 3000
 python scripts/benchmark_endpoint.py --n 150 --port 3000 --warm 5
 ```
 
-Gera `reports/benchmark_latencia.{json,png,html}`. Use `--n` ≥ 100 para que o P99 seja estável.
+Gera `reports/benchmark_latencia.{json,png,html}`. `--n` deve ser ≥ 100 (exigência da AV2) e o script aborta se restarem menos de 100 requisições válidas.
 
 ### Monitoramento de drift
 
