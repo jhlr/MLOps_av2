@@ -83,6 +83,14 @@ O PSI não pode ser recalculado a partir do JSON salvo, porque as predições ca
 
 ---
 
+### 3.4 Escolha da referência
+
+A especificação da AV2 diz que, para um modelo treinado, a referência deve ser o conjunto de treino, e que, para um modelo pronto, deve ser um conjunto curado de entradas ideais.
+
+O projeto usa fine-tuning do TrOCR no UFPR-AMR (`src/leiturista/paths.py`). Mesmo assim, a referência aqui são as fotos de campo de maio/2026, que o script descreve como "condições mais controladas". **Isso é um desvio da regra do treino.** Ele só se sustenta se as fotos de maio não fizerem parte do treino nem da validação, o que o repo não comprova. Até a equipe confirmar essa separação, a referência deve ser tratada como **curado de campo**, e não como conjunto de treino.
+
+---
+
 ## 4. Manual de uso
 
 ### Pré-requisitos
@@ -133,3 +141,14 @@ Lê `reports/` e não precisa do servidor. A aba "Disparo de Carga ao Vivo" exig
 3. Rotular uma amostra de produção para medir acurácia real, não só estabilidade.
 4. Documentar a separação de treino, validação e referência, e confirmar que a referência não foi usada para treinar os modelos.
 5. Fixar versões em `requirements.txt` (hoje são só limites inferiores).
+
+---
+
+## 6. Referências
+
+- Beyer, B., Jones, C., Petoff, J., & Murphy, N. R. (eds.) (2016). *Site Reliability Engineering: How Google Runs Production Systems*. O'Reilly. (SLOs e percentis de latência.)
+- Gama, J., Žliobaitė, I., Bifet, A., Pechenizkiy, M., & Bouchachia, A. (2014). A survey on concept drift adaptation. *ACM Computing Surveys*, 46(4), 44:1–44:37.
+- Hyndman, R. J., & Fan, Y. (1996). Sample quantiles in statistical packages. *The American Statistician*, 50(4), 361–365. (Definição de quantis usada pelo NumPy por padrão.)
+- Massey, F. J. (1951). The Kolmogorov-Smirnov test for goodness of fit. *Journal of the American Statistical Association*, 46(253), 68–78.
+- Siddiqi, N. (2006). *Credit Risk Scorecards: Developing and Implementing Intelligent Credit Scoring*. Wiley. (Uso do PSI para estabilidade de populações.)
+- Tukey, J. W. (1977). *Exploratory Data Analysis*. Addison-Wesley. (Boxplot.)
