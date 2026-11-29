@@ -28,25 +28,25 @@ Os dados de imagem ficam em `data/FotosNeoenergia/` e não são versionados (`.g
 
 ## 2. Latência (SLA)
 
-Arquivo: `reports/benchmark_latencia.json` (**n = 148 válidas** de 150 solicitadas, 2 erros de medição, 0 de warm-up).
+Arquivo: `reports/benchmark_latencia.json` (**n = 100 válidas**, 0 erros de medição, 0 de warm-up, 5 de warm-up descartadas). Execução com a máquina sob carga entre 9 e 13 em 8 núcleos.
 
 | Estatística | Valor |
 |---|---|
-| Mínimo | 540,2 ms |
-| P25 | 1.655,2 ms |
-| Mediana (P50) | 4.337,6 ms |
-| Média | 9.270,5 ms |
-| P75 | 16.117,4 ms |
-| P90 | 24.130,1 ms |
-| P95 | 27.589,1 ms |
-| P99 | 35.938,8 ms |
-| Máximo | 43.863,8 ms |
+| Mínimo | 634,3 ms |
+| P25 | 1.451,9 ms |
+| Mediana (P50) | 3.386,1 ms |
+| Média | 7.428,3 ms |
+| P75 | 12.461,6 ms |
+| P90 | 18.668,4 ms |
+| P95 | 20.736,0 ms |
+| P99 | 35.122,5 ms |
+| Máximo | 38.901,1 ms |
 
-A distribuição tem cauda longa à direita, e o P95 (27,6 s) está muito acima de um alvo de 400 ms ou de 1 s. Esta execução é cerca de três vezes mais lenta que a anterior (que tinha P95 de 8,6 s com n = 50). A causa não foi investigada: pode ser carga da máquina de desenvolvimento, concorrência com outros processos ou um problema no pipeline. **Não use este número como SLA antes de isolar a causa.**
+A distribuição tem cauda longa à direita. O P95 (20,7 s) está cerca de 50 vezes acima de um alvo de 400 ms e 20 vezes acima de 1 s. As execuções anteriores (n = 50 e n = 150) deram P95 entre 8,6 s e 27,6 s, então a latência alta é recorrente. A causa não foi isolada: o servidor registra o mesmo tempo, então o gargalo está dentro do endpoint, não na rede. A carga da máquina pode inflar o número, mas isso não foi medido em condição ociosa. **Não use este número como SLA antes de isolar a causa.**
 
 Limitações:
 - Medição sequencial, um cliente: mede latência, não throughput.
-- Os 2 erros de medição não foram detalhados no relatório. Vale checá-los no log do servidor.
+- Os erros de medição das execuções anteriores foram timeouts de 60 s do servidor (504), registrados no log do BentoML.
 
 ---
 
