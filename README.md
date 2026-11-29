@@ -2,7 +2,7 @@
 
 Entregáveis da AV2 (Parte 2) de MLOps para o serviço de leitura de medidores de energia (**Leiturista**), servido via **BentoML** no endpoint `POST /predict`.
 
-> **Estado dos resultados.** Os números abaixo vêm dos arquivos em `reports/`, não de uma execução nova. Os JSONs foram gerados por versões anteriores dos scripts. Para regenerá-los, rode os scripts com o servidor no ar (seção 3). Os valores de drift na saída (confiança) não reproduzem a partir das amostras salvas; veja a seção 3.2.
+> **Estado dos resultados.** Os números abaixo vêm da execução mais recente dos scripts (benchmark com n = 150, drift com n = 100) contra o pacote `leiturista` local, em uma única máquina. Essa execução é mais lenta que a anterior e não está validada contra outros ambientes. A latência alta precisa ser investigada antes de ser usada como SLA. Os valores de drift na saída (confiança) mudaram entre execuções; veja a seção 3.2.
 
 ---
 
@@ -28,25 +28,25 @@ Os dados de imagem ficam em `data/FotosNeoenergia/` e não são versionados (`.g
 
 ## 2. Latência (SLA)
 
-Arquivo: `reports/benchmark_latencia.json` (**n = 50**, 0 erros, 5 de warm-up).
+Arquivo: `reports/benchmark_latencia.json` (**n = 148 válidas** de 150 solicitadas, 2 erros de medição, 0 de warm-up).
 
 | Estatística | Valor |
 |---|---|
-| Mínimo | 909,2 ms |
-| P25 | 1.235,0 ms |
-| Mediana (P50) | 1.886,1 ms |
-| Média | 3.066,4 ms |
-| P75 | 4.085,8 ms |
-| P90 | 6.898,7 ms |
-| P95 | 8.558,8 ms |
-| P99 | 10.315,5 ms (instável com n = 50) |
-| Máximo | 10.715,7 ms |
+| Mínimo | 540,2 ms |
+| P25 | 1.655,2 ms |
+| Mediana (P50) | 4.337,6 ms |
+| Média | 9.270,5 ms |
+| P75 | 16.117,4 ms |
+| P90 | 24.130,1 ms |
+| P95 | 27.589,1 ms |
+| P99 | 35.938,8 ms |
+| Máximo | 43.863,8 ms |
 
-A distribuição tem cauda longa à direita. O P95 (8,56 s) está muito acima de um alvo de 400 ms e acima de 1 s. Para um SLA mais restrito, seria preciso quantizar os modelos ONNX, fazer batching ou rodar o TrOCR em GPU. Essas são hipóteses de otimização, não resultados medidos neste repo.
+A distribuição tem cauda longa à direita, e o P95 (27,6 s) está muito acima de um alvo de 400 ms ou de 1 s. Esta execução é cerca de três vezes mais lenta que a anterior (que tinha P95 de 8,6 s com n = 50). A causa não foi investigada: pode ser carga da máquina de desenvolvimento, concorrência com outros processos ou um problema no pipeline. **Não use este número como SLA antes de isolar a causa.**
 
 Limitações:
 - Medição sequencial, um cliente: mede latência, não throughput.
-- Com n = 50, o P99 é estimativa instável. O script agora grava um aviso quando n < 100.
+- Os 2 erros de medição não foram detalhados no relatório. Vale checá-los no log do servidor.
 
 ---
 
@@ -56,20 +56,22 @@ Referência: fotos de 21/05 e 22/05/2026. Produção: fotos de 03/07/2026. n = 1
 
 ### 3.1 Resultados salvos
 
+Execução atual: 100 referências e 100 produções, 0 erros de inferência em ambos os conjuntos.
+
 | Variável | Teste | Valor | p-valor | Leitura correta |
 |---|---|---|---|---|
 | Brilho médio (entrada) | KS | 0,120 | 0,47 | Acima do limiar heurístico de 0,10, **não significativo** |
 | Desvio padrão de pixel (entrada) | KS | 0,110 | 0,58 | Idem, **não significativo** |
-| Confiança OCR (saída), valor salvo | KS | 0,030 | 1,00 | Ver 3.2 |
-| Função predita (saída) | PSI | 0,0020 | — | Estável (< 0,10) |
+| Confiança OCR (saída) | KS | 0,050 | 1,00 | Rotulado "drift leve" pelo limiar heurístico; p ≈ 1, sem evidência de mudança |
+| Função predita (saída) | PSI | 0,0041 | — | Estável (< 0,10) |
 
-Com n = 100 por grupo, o valor crítico do KS a α = 0,05 é ≈ 0,19. Os alertas de entrada são **heurísticos**: o KS passa de 0,10, mas o teste não rejeita a hipótese de mesma distribuição. Não há evidência de mudança significativa na entrada.
+Com n = 100 por grupo, o valor crítico do KS a α = 0,05 é ≈ 0,19. Os alertas de entrada são **heurísticos**: o KS passa de 0,10, mas o teste não rejeita a hipótese de mesma distribuição.
 
-Decomposição do PSI (`funcao`): leitura_normal 45% → 47%; leitura_incerta 38% → 36%; sem_leitura_detectada 17% → 17%.
+Decomposição do PSI (`funcao`): leitura_normal 50% → 52%; leitura_incerta 11% → 12%; sem_leitura_detectada 39% → 36%.
 
 ### 3.2 Inconsistência a resolver
 
-Recalculando o KS da confiança a partir das 200 amostras salvas em `dados_amostrais` (mesma função `ks_2samp`), obtém-se **KS = 0,14, p = 0,28**. O JSON registra 0,03 com p = 1,00. Ou o JSON foi gerado de outra execução, ou o cálculo divergiu. Não há como saber sem reexecutar.
+Na execução anterior, o KS da confiança registrado (0,03) não batia com o recalculado a partir das amostras (0,14). Na execução atual, o registrado é 0,05 com p = 0,9997. Os valores variam entre execuções com os mesmos conjuntos de imagens, e a causa não foi isolada. A regeneração atual salva `dados_amostrais` no mesmo arquivo que as estatísticas, então é possível recalcular e conferir.
 
 Além disso, a confiança tem muitos zeros (16 em referência, 14 em produção), que representam "sem leitura". Esses zeros pesam no KS. Por isso a confiança precisa ser lida junto com a taxa de sem-leitura.
 
@@ -137,7 +139,8 @@ Lê `reports/` e não precisa do servidor. A aba "Disparo de Carga ao Vivo" exig
 
 ## 5. Pendências
 
-1. Reexecutar `drift_monitoring.py` e `benchmark_endpoint.py` e commitar os novos `reports/`. Os atuais refletem versões antigas dos scripts.
+1. Investigar a latência alta (P95 de 27,6 s) e os 2 erros de medição antes de usar o benchmark como SLA.
+2. Verificar se a variação do KS da confiança entre execuções vem do próprio endpoint (não determinístico) ou de dados.
 3. Rotular uma amostra de produção para medir acurácia real, não só estabilidade.
 4. Documentar a separação de treino, validação e referência, e confirmar que a referência não foi usada para treinar os modelos.
 5. Fixar versões em `requirements.txt` (hoje são só limites inferiores).
